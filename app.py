@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 
 conn.commit()
 
+
 # ---------------- FUNCTIONS ----------------
 
 def get_tasks():
@@ -39,15 +40,18 @@ def get_tasks():
 
 def add_task(title, description, task_date, task_time):
     cursor.execute("""
-    INSERT INTO tasks (title, description, task_date, task_time)
-    VALUES (?, ?, ?, ?)
+        INSERT INTO tasks
+        (title, description, task_date, task_time)
+        VALUES (?, ?, ?, ?)
     """, (title, description, task_date, task_time))
-
     conn.commit()
 
 
 def delete_task(task_id):
-    cursor.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+    cursor.execute(
+        "DELETE FROM tasks WHERE id = ?",
+        (task_id,)
+    )
     conn.commit()
 
 
@@ -71,9 +75,13 @@ if "selected_task" not in st.session_state:
 # ---------------- HEADER ----------------
 
 st.title("📅 My Personal Calendar")
-st.write("Plan your days. Organize your tasks. Stay productive.")
+
+st.write(
+    "Plan your days. Organize your tasks. Stay productive."
+)
 
 st.divider()
+
 
 # ---------------- SIDEBAR ----------------
 
@@ -86,6 +94,7 @@ if st.sidebar.button("📅 Go to Today"):
     st.session_state.selected_task = None
     st.rerun()
 
+
 # ---------------- CALENDAR DATA ----------------
 
 tasks = get_tasks()
@@ -93,6 +102,7 @@ tasks = get_tasks()
 events = []
 
 for task in tasks:
+
     task_id, title, description, task_date, task_time, completed = task
 
     events.append({
@@ -102,8 +112,12 @@ for task in tasks:
             "T" + task_time if task_time else ""
         ),
         "allDay": not bool(task_time),
-        "backgroundColor": "#16A34A" if completed else "#2563EB",
-        "borderColor": "#16A34A" if completed else "#2563EB"
+        "backgroundColor": (
+            "#16A34A" if completed else "#2563EB"
+        ),
+        "borderColor": (
+            "#16A34A" if completed else "#2563EB"
+        )
     })
 
 
@@ -126,24 +140,62 @@ calendar_options = {
 calendar_result = calendar(
     events=events,
     options=calendar_options,
+    callbacks=["dateClick", "eventClick"],
     key="my_calendar"
 )
 
-# Handle date clicks
 
-if calendar_result and calendar_result.get("dateClick"):
-    clicked_date = calendar_result["dateClick"]["dateStr"][:10]
+# ---------------- HANDLE DATE CLICK ----------------
 
-    st.session_state.selected_date = clicked_date
-    st.session_state.selected_task = None
+if calendar_result:
 
-# Handle event clicks
+    date_click = calendar_result.get("dateClick")
 
-if calendar_result and calendar_result.get("eventClick"):
-    clicked_event = calendar_result["eventClick"]["event"]
+    if date_click:
 
-    st.session_state.selected_task = int(clicked_event["id"])
-    st.session_state.selected_date = clicked_event["start"][:10]
+        if isinstance(date_click, dict):
+
+            clicked_date = (
+                date_click.get("dateStr")
+                or date_click.get("date")
+            )
+
+        else:
+            clicked_date = date_click
+
+        if clicked_date:
+
+            st.session_state.selected_date = str(
+                clicked_date
+            )[:10]
+
+            st.session_state.selected_task = None
+
+
+# ---------------- HANDLE EVENT CLICK ----------------
+
+if calendar_result:
+
+    event_click = calendar_result.get("eventClick")
+
+    if event_click:
+
+        event_data = event_click.get(
+            "event", event_click
+        )
+
+        if event_data.get("id"):
+
+            st.session_state.selected_task = int(
+                event_data["id"]
+            )
+
+            event_start = event_data.get("start")
+
+            if event_start:
+                st.session_state.selected_date = str(
+                    event_start
+                )[:10]
 
 
 # ---------------- TASK MANAGEMENT ----------------
@@ -152,7 +204,8 @@ st.divider()
 
 col1, col2 = st.columns(2)
 
-# ADD TASK
+
+# ---------------- ADD TASK ----------------
 
 with col1:
 
@@ -171,12 +224,15 @@ with col1:
             "Select Date",
             value=date.fromisoformat(
                 st.session_state.selected_date
-            )
+            ),
+            key=f"task_date_{st.session_state.selected_date}"
         )
 
         task_time = st.time_input(
             "Select Time",
-            value=datetime.strptime("09:00", "%H:%M").time()
+            value=datetime.strptime(
+                "09:00", "%H:%M"
+            ).time()
         )
 
         all_day = st.checkbox("All-day task")
@@ -191,7 +247,7 @@ with col1:
             if task_title.strip():
 
                 add_task(
-                    task_title,
+                    task_title.strip(),
                     task_description,
                     str(task_date),
                     "" if all_day else task_time.strftime("%H:%M")
@@ -204,7 +260,7 @@ with col1:
                 st.error("Please enter a task title.")
 
 
-# VIEW TASKS
+# ---------------- VIEW DAILY TASKS ----------------
 
 with col2:
 
@@ -212,10 +268,11 @@ with col2:
 
     st.subheader(f"📌 Tasks for {selected_date}")
 
-    cursor.execute(
-        "SELECT * FROM tasks WHERE task_date = ? ORDER BY task_time",
-        (selected_date,)
-    )
+    cursor.execute("""
+        SELECT * FROM tasks
+        WHERE task_date = ?
+        ORDER BY task_time
+    """, (selected_date,))
 
     daily_tasks = cursor.fetchall()
 
@@ -223,13 +280,21 @@ with col2:
 
         for task in daily_tasks:
 
-            task_id, title, description, task_date, task_time, completed = task
+            (
+                task_id,
+                title,
+                description,
+                task_date,
+                task_time,
+                completed
+            ) = task
 
             with st.container(border=True):
 
-                st.write(
-                    "~~" + title + "~~" if completed else "**" + title + "**"
-                )
+                if completed:
+                    st.markdown(f"~~{title}~~")
+                else:
+                    st.markdown(f"**{title}**")
 
                 if task_time:
                     st.caption("🕒 " + task_time)
@@ -246,37 +311,67 @@ with col2:
                 )
 
                 if is_completed != bool(completed):
-                    update_task(task_id, int(is_completed))
+
+                    update_task(
+                        task_id,
+                        int(is_completed)
+                    )
+
                     st.rerun()
 
                 if st.button(
                     "🗑️ Delete Task",
                     key=f"delete_{task_id}"
                 ):
+
                     delete_task(task_id)
                     st.rerun()
 
     else:
-        st.info("No tasks planned for this day. Add something!")
+
+        st.info(
+            "No tasks planned for this day. Add something!"
+        )
 
 
-# ---------------- FOOTER ----------------
+# ---------------- PRODUCTIVITY ----------------
 
 st.divider()
 
-total_tasks = len(tasks)
-completed_tasks = sum(task[5] for task in tasks)
-pending_tasks = total_tasks - completed_tasks
-
 st.subheader("📊 Your Productivity")
+
+tasks = get_tasks()
+
+total_tasks = len(tasks)
+
+completed_tasks = sum(
+    task[5] for task in tasks
+)
+
+pending_tasks = total_tasks - completed_tasks
 
 c1, c2, c3 = st.columns(3)
 
 c1.metric("Total Tasks", total_tasks)
+
 c2.metric("Completed", completed_tasks)
+
 c3.metric("Pending", pending_tasks)
 
-if total_tasks:
-    st.progress(completed_tasks / total_tasks)
+if total_tasks > 0:
 
+    st.progress(
+        completed_tasks / total_tasks
+    )
+
+    st.caption(
+        f"{completed_tasks} out of {total_tasks} tasks completed."
+    )
+
+else:
+
+    st.info("Start adding tasks to track your productivity!")
+
+
+# ---------------- CLOSE DATABASE ----------------
 conn.close()
